@@ -1,8 +1,8 @@
-// GeoTrace demo server — VULNERABLE BUILD (branch: main)
+// GeoTrace demo server — FIXED BUILD (branch: fixed)
 //
-// This build intentionally contains BOLA/IDOR and mass-assignment bugs for
-// a security training demo. See README.md for the attack walkthrough.
-// Do not deploy this anywhere public.
+// Same routes and request shapes as the vulnerable build (see README.md),
+// but every handler now checks that the acting session actually owns the
+// resource it's touching, instead of trusting the id in the URL/body.
 
 const express = require('express');
 const session = require('express-session');
@@ -17,7 +17,7 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
-const MODE = 'vulnerable';
+const MODE = 'fixed';
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -29,11 +29,25 @@ app.use(session({
 }));
 
 function requireLogin(req, res, next) {
-  // Checks that *someone* is logged in — but, as written, every route below
-  // only ever checks this. It never checks that the logged-in user is the
-  // same user named in the URL/body. That gap is the whole vulnerability.
   if (!req.session.userId) return res.status(401).json({ error: 'Not logged in' });
   next();
+}
+
+// FIX: a real ownership check, used by every route below that touches a
+// specific user's data. This one comparison is what was missing on `main`.
+function requireSelf(req, res, next) {
+  if (Number(req.params.id) !== req.session.userId) {
+    return res.status(403).json({ error: 'You can only do this for your own account' });
+  }
+  next();
+}
+
+function requireRole(role) {
+  return (req, res, next) => {
+    const me = db.getUserById(req.session.userId);
+    if (!me || me.role !== role) return res.status(403).json({ error: `${role}s only` });
+    next();
+  };
 }
 
 function publicUser(u) {
@@ -65,79 +79,88 @@ app.get('/api/users/search', requireLogin, (req, res) => {
   res.json(db.searchUsers(req.query.q));
 });
 
-// --- VULNERABLE: BOLA ---
-// Returns the FULL record for any :id (friends list, sharing list, role,
-// current coordinates) as long as *some* user is logged in. It never checks
-// that :id matches req.session.userId, so Alice's private record is visible
-// to anyone who is merely logged in as anyone.
+// FIX (BOLA): the full private record (friends, sharingWith, role, raw
+// coordinates) is only returned to the owner. Anyone else gets the public
+// fields only, however they are logged in.
 app.get('/api/users/:id', requireLogin, (req, res) => {
   const u = db.getUserById(req.params.id);
   if (!u) return res.status(404).json({ error: 'Not found' });
-  res.json(u);
+  if (Number(req.params.id) === req.session.userId) return res.json(u);
+  res.json(publicUser(u));
 });
 
-// --- VULNERABLE: BOLA ---
-// A live-location read endpoint that never checks whether req.session.userId
-// is actually in the target's sharingWith list.
+// FIX (BOLA): location is only readable by the owner, or by someone the
+// owner has explicitly put in their own sharingWith list.
 app.get('/api/users/:id/location', requireLogin, (req, res) => {
   const u = db.getUserById(req.params.id);
   if (!u) return res.status(404).json({ error: 'Not found' });
+  const isOwner = Number(req.params.id) === req.session.userId;
+  const isSharedWithMe = u.sharingWith.includes(req.session.userId);
+  if (!isOwner && !isSharedWithMe) {
+    return res.status(403).json({ error: 'This user has not shared their location with you' });
+  }
   res.json({ lat: u.lat, lng: u.lng, locationOn: u.locationOn });
 });
 
-// --- VULNERABLE: BOLA ---
-// Intended flow: "add :id's logged-in self as a friend". Because :id is
-// taken from the URL instead of the session, an attacker can call
-// POST /api/users/<victimId>/friends { friendId: <attackerId> }
-// and add themselves to the VICTIM's friends list without Alice doing
-// anything or being notified.
-app.post('/api/users/:id/friends', requireLogin, (req, res) => {
+// FIX (BOLA): you can only add friends to YOUR OWN list.
+app.post('/api/users/:id/friends', requireLogin, requireSelf, (req, res) => {
   const owner = db.addFriend(req.params.id, req.body.friendId);
   if (!owner) return res.status(404).json({ error: 'Not found' });
   res.json(owner);
 });
 
-// --- VULNERABLE: BOLA ---
-// Intended flow: "set MY OWN sharing preference for a friend". Same bug:
-// :id comes from the URL, so an attacker can call
-// POST /api/users/<victimId>/share { friendId: <attackerId>, share: true }
-// and force Alice to start sharing her live location with Bob.
-app.post('/api/users/:id/share', requireLogin, (req, res) => {
+// FIX (BOLA): you can only set YOUR OWN sharing preferences.
+app.post('/api/users/:id/share', requireLogin, requireSelf, (req, res) => {
   const { friendId, share } = req.body || {};
   const owner = db.setSharing(req.params.id, friendId, !!share);
   if (!owner) return res.status(404).json({ error: 'Not found' });
   res.json(owner);
 });
 
-// --- VULNERABLE: Mass assignment / vertical privilege escalation ---
-// Blindly merges the request body into the target user record, including
-// fields like "role" and "password" that a client should never be able to
-// set directly. Combined with the missing ownership check, any logged-in
-// user can PATCH their own id with { "role": "admin" } to self-promote.
-app.patch('/api/users/:id', requireLogin, (req, res) => {
-  const u = db.updateUser(req.params.id, req.body);
+// FIX (mass assignment + vertical privesc): ownership-checked, AND the
+// request body is whitelisted field-by-field instead of merged wholesale.
+// role/password can no longer be set through this endpoint at all.
+app.patch('/api/users/:id', requireLogin, requireSelf, (req, res) => {
+  const allowed = {};
+  if (typeof req.body.displayName === 'string') allowed.displayName = req.body.displayName;
+  const u = db.updateUser(req.params.id, allowed);
   if (!u) return res.status(404).json({ error: 'Not found' });
   res.json(u);
 });
 
-// --- VULNERABLE: BFLA (broken function-level authz) ---
-// "Admin" dashboard endpoint gated only by a query string flag the CLIENT
-// sends, never by checking req.session's actual role server-side.
-app.get('/api/admin/users', requireLogin, (req, res) => {
-  if (req.query.admin !== 'true') return res.status(403).json({ error: 'Admins only' });
+// FIX (BFLA): gated by the session's actual stored role, not a
+// client-supplied query flag.
+app.get('/api/admin/users', requireLogin, requireRole('admin'), (req, res) => {
   res.json(db.getAllUsers());
 });
 
-// --- Socket.IO: VULNERABLE ---
-// Rooms are named by sequential, guessable user id ("location-<id>").
-// The server joins a socket to ANY room it asks for with no check that the
-// connecting session is actually allowed to see that user's location.
+// Socket.IO: FIX — a client can only join another user's live-location
+// room if that user has actually shared with the connecting session.
+// The session is read from the same cookie Express uses, via the
+// handshake headers, so this check uses the real logged-in identity.
+const sessionMiddleware = session({
+  secret: 'demo-secret-not-for-prod',
+  resave: false,
+  saveUninitialized: false
+});
+
+io.engine.use(sessionMiddleware);
+
 io.on('connection', (socket) => {
+  const sess = socket.request.session;
+
   socket.on('join-location', ({ userId }) => {
+    if (!sess || !sess.userId) return;
+    const target = db.getUserById(userId);
+    if (!target) return;
+    const isOwner = Number(userId) === sess.userId;
+    const isSharedWithMe = target.sharingWith.includes(sess.userId);
+    if (!isOwner && !isSharedWithMe) return; // silently refuse, same as the HTTP route
     socket.join(`location-${userId}`);
   });
 
   socket.on('broadcast-location', ({ userId, lat, lng }) => {
+    if (!sess || sess.userId !== Number(userId)) return; // can only broadcast your own position
     db.setLocation(userId, lat, lng);
     io.to(`location-${userId}`).emit('location-update', { userId, lat, lng });
   });
