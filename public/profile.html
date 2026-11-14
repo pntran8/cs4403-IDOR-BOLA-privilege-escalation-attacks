@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <title>GeoTrace &mdash; My profile</title>
 <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 </head>
 <body>
 <div id="mode-banner" class="mode-banner"></div>
@@ -28,17 +29,54 @@
     <p class="muted">Choose who can see your live location.</p>
     <div id="friends"></div>
   </div>
+
+  <div class="card">
+    <h3>Live Map</h3>
+    <div id="map" style="height: 500px; width: 100%;"></div>
+  </div>
 </div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script src="app.js"></script>
 <script>
 let me;
 const socket = io();
 
+let map;
+let markers = {};
+
+function initMap(lat, lng) {
+  map = L.map('map').setView([lat, lng], 13);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+}
+
+function updateMarker(userId, lat, lng, name) {
+  if (markers[userId]) {
+    // Marker already exists, just move it
+    markers[userId].setLatLng([lat, lng]);
+  } else {
+    // Create a new marker
+    markers[userId] = L.marker([lat, lng])
+            .addTo(map)
+            .bindPopup(name);
+  }
+}
+
 async function load() {
   me = await requireSession();
+
   document.getElementById('name').textContent = me.displayName;
   document.getElementById('role').textContent = 'Role: ' + me.role;
+
+  if (me.lat != null && me.lng != null) {
+    initMap(me.lat, me.lng);
+    updateMarker(me.id, me.lat, me.lng, 'You');
+  }
+
   renderFriends();
 }
 
@@ -104,6 +142,16 @@ document.getElementById('share-btn').addEventListener('click', () => {
       lat: pos.coords.latitude,
       lng: pos.coords.longitude
     });
+    if (!map) {
+      initMap(pos.coords.latitude, pos.coords.longitude);
+    }
+
+    updateMarker(
+            me.id,
+            pos.coords.latitude,
+            pos.coords.longitude,
+            'You'
+    );
     status.textContent = `Broadcasting: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`;
   }, (err) => {
     status.textContent = 'Location error: ' + err.message;
