@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>GeoTrace &mdash; My profile</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="mode-banner" class="mode-banner"></div>
+<div class="topbar">
+  <div class="brand">GeoTrace</div>
+  <nav>
+    <a href="profile.html">My profile</a>
+    <a href="search.html">Find friends</a>
+    <a href="#" id="logout">Log out</a>
+  </nav>
+</div>
+<div class="wrap">
+  <div class="card">
+    <h2 id="name"></h2>
+    <p class="muted" id="role"></p>
+    <button id="share-btn" class="secondary">Start sharing my live location</button>
+    <p class="muted" id="share-status" style="margin-top:8px"></p>
+  </div>
+
+  <div class="card">
+    <h3>My friends</h3>
+    <p class="muted">Choose who can see your live location.</p>
+    <div id="friends"></div>
+  </div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="app.js"></script>
+<script>
+let me;
+const socket = io();
+
+async function load() {
+  me = await requireSession();
+  document.getElementById('name').textContent = me.displayName;
+  document.getElementById('role').textContent = 'Role: ' + me.role;
+  renderFriends();
+}
+
+async function renderFriends() {
+  const fresh = await api('/api/users/' + me.id);
+  me = fresh;
+  const box = document.getElementById('friends');
+  box.innerHTML = '';
+  if (me.friends.length === 0) {
+    box.innerHTML = '<p class="muted">No friends yet &mdash; add some on the Find friends page.</p>';
+    return;
+  }
+  for (const fid of me.friends) {
+    const friend = await api('/api/users/' + fid);
+    const sharing = me.sharingWith.includes(fid);
+    const row = document.createElement('div');
+    row.className = 'user-row';
+    row.innerHTML = `
+      <span class="name"><a href="view.html?id=${fid}">${friend.displayName}</a></span>
+      <span class="toggle-row">
+        <span class="muted">${sharing ? 'Sharing' : 'Not sharing'}</span>
+        <button data-id="${fid}" data-sharing="${sharing}" class="${sharing ? 'danger' : ''}">
+          ${sharing ? 'Stop sharing' : 'Share location'}
+        </button>
+      </span>
+    `;
+    row.querySelector('button').addEventListener('click', async (e) => {
+      const share = e.target.dataset.sharing !== 'true';
+      // Legitimate app behavior: set MY OWN sharing preference for this friend.
+      await api(`/api/users/${me.id}/share`, {
+        method: 'POST',
+        body: JSON.stringify({ friendId: fid, share })
+      });
+      renderFriends();
+    });
+    box.appendChild(row);
+  }
+}
+
+document.getElementById('logout').addEventListener('click', async (e) => {
+  e.preventDefault();
+  await api('/api/logout', { method: 'POST' });
+  window.location.href = 'login.html';
+});
+
+let watchId = null;
+document.getElementById('share-btn').addEventListener('click', () => {
+  const status = document.getElementById('share-status');
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    document.getElementById('share-btn').textContent = 'Start sharing my live location';
+    status.textContent = 'Stopped broadcasting.';
+    return;
+  }
+  if (!navigator.geolocation) {
+    status.textContent = 'Geolocation is not available in this browser.';
+    return;
+  }
+  watchId = navigator.geolocation.watchPosition((pos) => {
+    socket.emit('broadcast-location', {
+      userId: me.id,
+      lat: pos.coords.latitude,
+      lng: pos.coords.longitude
+    });
+    status.textContent = `Broadcasting: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`;
+  }, (err) => {
+    status.textContent = 'Location error: ' + err.message;
+  }, { enableHighAccuracy: true });
+  document.getElementById('share-btn').textContent = 'Stop sharing my live location';
+});
+
+load();
+</script>
+</body>
+</html>

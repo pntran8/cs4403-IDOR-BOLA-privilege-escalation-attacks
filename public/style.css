@@ -1,0 +1,137 @@
+:root {
+  --bg: #eeece3;
+  --panel: #fdfcf8;
+  --green-deep: #3f4f3c;
+  --green-mid: #7f9a74;
+  --green-soft: #b9c9a9;
+  --green-pale: #dce6cf;
+  --water: #bcd7d6;
+  --text: #33362e;
+  --text-muted: #6d7566;
+  --line: #d8d3c4;
+  --accent: #5f7a52;
+  --radius: 16px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.mode-banner {
+  text-align: center;
+  padding: 6px 0;
+  font-size: 13px;
+  letter-spacing: .02em;
+  font-weight: 600;
+  color: #fff;
+}
+.mode-banner.vulnerable { background: #a4452f; }
+.mode-banner.fixed { background: var(--green-deep); }
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 24px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.topbar .brand { font-weight: 700; font-size: 18px; color: var(--green-deep); }
+.topbar nav a {
+  margin-left: 18px;
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: 14px;
+}
+.topbar nav a:hover { color: var(--accent); }
+
+.wrap {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 28px 20px 60px;
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 22px;
+  margin-bottom: 18px;
+}
+
+h1, h2, h3 { color: var(--green-deep); margin-top: 0; }
+
+.centerform {
+  max-width: 360px;
+  margin: 60px auto;
+}
+
+input, button {
+  font-family: inherit;
+  font-size: 14px;
+}
+
+input[type=text], input[type=password] {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  margin-bottom: 12px;
+}
+
+button {
+  border: none;
+  border-radius: 999px;
+  padding: 9px 18px;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+button:hover { background: var(--green-deep); }
+button.secondary { background: var(--green-pale); color: var(--green-deep); }
+button.secondary:hover { background: var(--green-soft); }
+button.danger { background: #a4452f; }
+
+.error { color: #a4452f; font-size: 13px; margin-top: -6px; margin-bottom: 10px; }
+.muted { color: var(--text-muted); font-size: 13px; }
+
+.user-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.user-row:last-child { border-bottom: none; }
+.user-row .name a { color: var(--text); text-decoration: none; font-weight: 600; }
+.user-row .name a:hover { color: var(--accent); }
+
+.toggle-row { display: flex; align-items: center; gap: 10px; }
+
+/* Map panel, styled to echo the muted-green park-map reference */
+#map {
+  height: 360px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  filter: saturate(0.75) sepia(0.12) hue-rotate(-6deg);
+}
+.leaflet-container { background: var(--green-pale) !important; }
+
+.map-legend {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 8px;
+}
+.map-legend span { display: flex; align-items: center; gap: 6px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.dot.you { background: var(--accent); }
+.dot.them { background: #c98a3a; }

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>GeoTrace &mdash; Log in</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="mode-banner" class="mode-banner"></div>
+<div class="wrap">
+  <div class="card centerform">
+    <h1>GeoTrace</h1>
+    <p class="muted">Share your live location with friends you trust.</p>
+    <form id="login-form">
+      <input type="text" id="username" placeholder="Username" autocomplete="username" required>
+      <input type="password" id="password" placeholder="Password" autocomplete="current-password" required>
+      <div class="error" id="err" style="display:none"></div>
+      <button type="submit" style="width:100%">Log in</button>
+    </form>
+    <p class="muted" style="margin-top:14px">Demo accounts: alice/alicepw, bob/bobpw, carol/carolpw, root/rootpw</p>
+  </div>
+</div>
+<script src="app.js"></script>
+<script>
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = document.getElementById('username').value.trim();
+  const password = document.getElementById('password').value;
+  const errEl = document.getElementById('err');
+  errEl.style.display = 'none';
+  try {
+    await api('/api/login', { method: 'POST', body: JSON.stringify({ username, password }) });
+    window.location.href = 'profile.html';
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.style.display = 'block';
+  }
+});
+</script>
+</body>
+</html>

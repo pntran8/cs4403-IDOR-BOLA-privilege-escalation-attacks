@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>GeoTrace &mdash; Find friends</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="mode-banner" class="mode-banner"></div>
+<div class="topbar">
+  <div class="brand">GeoTrace</div>
+  <nav>
+    <a href="profile.html">My profile</a>
+    <a href="search.html">Find friends</a>
+    <a href="#" id="logout">Log out</a>
+  </nav>
+</div>
+<div class="wrap">
+  <div class="card">
+    <h2>Find friends</h2>
+    <input type="text" id="q" placeholder="Search by username or name">
+    <div id="results"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+<script>
+let me;
+(async () => { me = await requireSession(); })();
+
+document.getElementById('logout').addEventListener('click', async (e) => {
+  e.preventDefault();
+  await api('/api/logout', { method: 'POST' });
+  window.location.href = 'login.html';
+});
+
+const q = document.getElementById('q');
+const results = document.getElementById('results');
+
+async function runSearch() {
+  const list = await api('/api/users/search?q=' + encodeURIComponent(q.value));
+  results.innerHTML = '';
+  list.filter(u => u.id !== me.id).forEach(u => {
+    const row = document.createElement('div');
+    row.className = 'user-row';
+    row.innerHTML = `
+      <span class="name"><a href="view.html?id=${u.id}">${u.displayName}</a> <span class="muted">@${u.username}</span></span>
+      <button data-id="${u.id}">Add friend</button>
+    `;
+    row.querySelector('button').addEventListener('click', async (e) => {
+      const btn = e.target;
+      // Legitimate app behavior: add this friend to MY OWN list.
+      await api(`/api/users/${me.id}/friends`, {
+        method: 'POST',
+        body: JSON.stringify({ friendId: u.id })
+      });
+      btn.textContent = 'Added';
+      btn.disabled = true;
+    });
+    results.appendChild(row);
+  });
+  if (list.length === 0) results.innerHTML = '<p class="muted">No matches.</p>';
+}
+
+q.addEventListener('input', runSearch);
+runSearch();
+</script>
+</body>
+</html>

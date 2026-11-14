@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>GeoTrace &mdash; Profile</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="mode-banner" class="mode-banner"></div>
+<div class="topbar">
+  <div class="brand">GeoTrace</div>
+  <nav>
+    <a href="profile.html">My profile</a>
+    <a href="search.html">Find friends</a>
+    <a href="#" id="logout">Log out</a>
+  </nav>
+</div>
+<div class="wrap">
+  <div class="card">
+    <h2 id="name">Loading&hellip;</h2>
+    <p class="muted" id="username"></p>
+    <button id="track-btn" class="secondary">View live location</button>
+    <p class="muted" id="status" style="margin-top:8px"></p>
+  </div>
+  <div class="card" id="map-card" style="display:none">
+    <div id="map"></div>
+    <div class="map-legend">
+      <span><span class="dot them"></span> Their last known position</span>
+    </div>
+  </div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="app.js"></script>
+<script>
+const params = new URLSearchParams(window.location.search);
+const targetId = params.get('id');
+let me, map, marker;
+const socket = io();
+
+function initMap(lat, lng) {
+  document.getElementById('map-card').style.display = 'block';
+  if (map) { map.remove(); }
+  map = L.map('map').setView([lat, lng], 13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+  marker = L.circleMarker([lat, lng], { radius: 9, color: '#c98a3a', fillColor: '#c98a3a', fillOpacity: 0.9 }).addTo(map);
+}
+
+function moveMarker(lat, lng) {
+  if (!map) { initMap(lat, lng); return; }
+  marker.setLatLng([lat, lng]);
+  map.panTo([lat, lng]);
+}
+
+async function load() {
+  me = await requireSession();
+  const target = await api('/api/users/' + targetId);
+  document.getElementById('name').textContent = target.displayName;
+  document.getElementById('username').textContent = '@' + target.username;
+}
+
+document.getElementById('track-btn').addEventListener('click', async () => {
+  const status = document.getElementById('status');
+  try {
+    const loc = await api(`/api/users/${targetId}/location`);
+    if (loc.lat == null) {
+      status.textContent = 'This person is not sharing a location yet.';
+      return;
+    }
+    initMap(loc.lat, loc.lng);
+    socket.emit('join-location', { userId: targetId });
+    status.textContent = 'Watching live updates.';
+  } catch (err) {
+    status.textContent = err.message;
+  }
+});
+
+socket.on('location-update', ({ userId, lat, lng }) => {
+  if (String(userId) === String(targetId)) moveMarker(lat, lng);
+});
+
+document.getElementById('logout').addEventListener('click', async (e) => {
+  e.preventDefault();
+  await api('/api/logout', { method: 'POST' });
+  window.location.href = 'login.html';
+});
+
+load();
+</script>
+</body>
+</html>

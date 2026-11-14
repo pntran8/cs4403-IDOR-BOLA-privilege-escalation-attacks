@@ -1,0 +1,15 @@
+{
+  "name": "geotrace-demo",
+  "version": "1.0.0",
+  "description": "Deliberately vulnerable (then fixed) location-sharing demo app for IDOR/BOLA + privilege escalation training.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "seed": "node server/seed.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "express-session": "^1.18.0",
+    "socket.io": "^4.7.5"
+  }
+}
