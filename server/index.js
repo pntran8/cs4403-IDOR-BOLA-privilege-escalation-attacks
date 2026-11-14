@@ -76,12 +76,24 @@ app.get('/api/users/:id', requireLogin, (req, res) => {
   res.json(u);
 });
 
-// --- VULNERABLE: BOLA ---
-// A live-location read endpoint that never checks whether req.session.userId
-// is actually in the target's sharingWith list.
+// The INTENDED business rule, enforced here exactly like the fixed build:
+// you may see someone's location only if you're the owner, or if you are
+// BOTH a friend of theirs AND present in their sharingWith list. This
+// endpoint is not the vulnerability — it correctly refuses a stranger.
+// The vulnerability is that the two endpoints below (friends, share) let
+// an attacker forge their way into "friend" and "shared with" without
+// ever having to pass through this check honestly.
+function canViewLocation(owner, viewerId) {
+  return owner.friends.includes(viewerId) && owner.sharingWith.includes(viewerId);
+}
+
 app.get('/api/users/:id/location', requireLogin, (req, res) => {
   const u = db.getUserById(req.params.id);
   if (!u) return res.status(404).json({ error: 'Not found' });
+  const isOwner = Number(req.params.id) === req.session.userId;
+  if (!isOwner && !canViewLocation(u, req.session.userId)) {
+    return res.status(403).json({ error: 'This user has not shared their location with you' });
+  }
   res.json({ lat: u.lat, lng: u.lng, locationOn: u.locationOn });
 });
 
@@ -128,16 +140,34 @@ app.get('/api/admin/users', requireLogin, (req, res) => {
   res.json(db.getAllUsers());
 });
 
-// --- Socket.IO: VULNERABLE ---
-// Rooms are named by sequential, guessable user id ("location-<id>").
-// The server joins a socket to ANY room it asks for with no check that the
-// connecting session is actually allowed to see that user's location.
+// Socket.IO rooms are named by sequential, guessable user id
+// ("location-<id>"). The join itself DOES check the same friends-AND-
+// shared rule as the HTTP route above — so, like that route, joining a
+// room is not the vulnerability. What's vulnerable is that an attacker
+// can get themselves into "friend" and "shared with" state dishonestly
+// via the unprotected HTTP endpoints below, and this check has no way to
+// tell the difference between that and a real friendship.
+const sessionMiddleware = session({
+  secret: 'demo-secret-not-for-prod',
+  resave: false,
+  saveUninitialized: false
+});
+io.engine.use(sessionMiddleware);
+
 io.on('connection', (socket) => {
+  const sess = socket.request.session;
+
   socket.on('join-location', ({ userId }) => {
+    if (!sess || !sess.userId) return;
+    const target = db.getUserById(userId);
+    if (!target) return;
+    const isOwner = Number(userId) === sess.userId;
+    if (!isOwner && !canViewLocation(target, sess.userId)) return;
     socket.join(`location-${userId}`);
   });
 
   socket.on('broadcast-location', ({ userId, lat, lng }) => {
+    if (!sess || sess.userId !== Number(userId)) return; // can only broadcast your own position
     db.setLocation(userId, lat, lng);
     io.to(`location-${userId}`).emit('location-update', { userId, lat, lng });
   });
