@@ -60,12 +60,32 @@ function initMap(lat, lng) {
 }
 
 function updateMarker(userId, lat, lng, name) {
+
+  // Different colors for different users
+  const colors = [
+    '#4285F4', // Blue
+    '#EA4335', // Red
+    '#34A853', // Green
+    '#A142F4', // Purple
+    '#F9AB00', // Yellow
+    '#00ACC1'  // Teal
+  ];
+
+  // Assign a consistent color based on user ID
+  const color = colors[Number(userId) % colors.length];
+
   if (markers[userId]) {
     // Marker already exists, just move it
     markers[userId].setLatLng([lat, lng]);
   } else {
-    // Create a new marker
-    markers[userId] = L.marker([lat, lng])
+    // Create a new colored marker
+    markers[userId] = L.circleMarker([lat, lng], {
+      radius: 10,
+      color: color,
+      fillColor: color,
+      fillOpacity: 0.9,
+      weight: 2
+    })
             .addTo(map)
             .bindPopup(name);
   }
