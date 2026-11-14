@@ -5,7 +5,8 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "seed": "node server/seed.js"
+    "seed": "node server/seed.js",
+    "dev": "npm run seed && npm start"
   },
   "dependencies": {
     "express": "^4.19.2",
