@@ -21,12 +21,15 @@ const MODE = 'vulnerable';
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '..', 'public')));
-app.use(session({
+const sessionMiddleware = session({
   secret: 'demo-secret-not-for-prod',
   resave: false,
   saveUninitialized: false,
   cookie: { httpOnly: true }
-}));
+});
+
+app.use(sessionMiddleware);
+io.engine.use(sessionMiddleware);
 
 function requireLogin(req, res, next) {
   // Checks that *someone* is logged in — but, as written, every route below
@@ -147,12 +150,7 @@ app.get('/api/admin/users', requireLogin, (req, res) => {
 // can get themselves into "friend" and "shared with" state dishonestly
 // via the unprotected HTTP endpoints below, and this check has no way to
 // tell the difference between that and a real friendship.
-const sessionMiddleware = session({
-  secret: 'demo-secret-not-for-prod',
-  resave: false,
-  saveUninitialized: false
-});
-io.engine.use(sessionMiddleware);
+
 
 io.on('connection', (socket) => {
   const sess = socket.request.session;

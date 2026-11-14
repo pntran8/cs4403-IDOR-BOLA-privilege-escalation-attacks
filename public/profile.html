@@ -66,6 +66,39 @@ function updateMarker(userId, lat, lng, name) {
   }
 }
 
+async function loadFriendLocations() {
+  for (const friendId of me.friends) {
+    try {
+      const friend = await api(`/api/users/${friendId}`);
+      const loc = await api(`/api/users/${friendId}/location`);
+
+      console.log(friend.displayName, loc);
+
+      if (!loc.locationOn || loc.lat == null || loc.lng == null) {
+        console.log(friend.displayName, loc);
+        continue;
+      }
+
+      if (!map) {
+        initMap(loc.lat, loc.lng);
+      }
+
+      updateMarker(
+              friend.id,
+              loc.lat,
+              loc.lng,
+              friend.displayName
+      );
+
+      // Subscribe to their live location updates
+      socket.emit('join-location', { userId: friend.id });
+
+    } catch (err) {
+      console.log(`Cannot access location for friend ${friendId}:`, err.message);
+    }
+  }
+}
+
 async function load() {
   me = await requireSession();
 
@@ -77,7 +110,8 @@ async function load() {
     updateMarker(me.id, me.lat, me.lng, 'You');
   }
 
-  renderFriends();
+  await renderFriends();
+  await loadFriendLocations();
 }
 
 async function renderFriends() {
