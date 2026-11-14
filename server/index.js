@@ -89,14 +89,23 @@ app.get('/api/users/:id', requireLogin, (req, res) => {
   res.json(publicUser(u));
 });
 
-// FIX (BOLA): location is only readable by the owner, or by someone the
-// owner has explicitly put in their own sharingWith list.
+// A viewer may see someone's location only if they are the owner, OR if
+// BOTH halves of the intended rule hold: the two are actually friends
+// *and* the owner has put the viewer in sharingWith. Checking sharingWith
+// alone (as an earlier version of this fix did) isn't enough, since
+// friends and sharingWith are stored as two independent lists with no
+// referential link between them.
+function canViewLocation(owner, viewerId) {
+  return owner.friends.includes(viewerId) && owner.sharingWith.includes(viewerId);
+}
+
+// FIX (BOLA): location is only readable by the owner, or by a friend the
+// owner has explicitly shared with (both conditions required).
 app.get('/api/users/:id/location', requireLogin, (req, res) => {
   const u = db.getUserById(req.params.id);
   if (!u) return res.status(404).json({ error: 'Not found' });
   const isOwner = Number(req.params.id) === req.session.userId;
-  const isSharedWithMe = u.sharingWith.includes(req.session.userId);
-  if (!isOwner && !isSharedWithMe) {
+  if (!isOwner && !canViewLocation(u, req.session.userId)) {
     return res.status(403).json({ error: 'This user has not shared their location with you' });
   }
   res.json({ lat: u.lat, lng: u.lng, locationOn: u.locationOn });
@@ -109,12 +118,18 @@ app.post('/api/users/:id/friends', requireLogin, requireSelf, (req, res) => {
   res.json(owner);
 });
 
-// FIX (BOLA): you can only set YOUR OWN sharing preferences.
+// FIX (BOLA): you can only set YOUR OWN sharing preferences, and only for
+// someone who is actually on your friends list — sharing with a
+// non-friend is a logic error, not just a security one.
 app.post('/api/users/:id/share', requireLogin, requireSelf, (req, res) => {
   const { friendId, share } = req.body || {};
-  const owner = db.setSharing(req.params.id, friendId, !!share);
+  const owner = db.getUserById(req.params.id);
   if (!owner) return res.status(404).json({ error: 'Not found' });
-  res.json(owner);
+  if (!owner.friends.includes(Number(friendId))) {
+    return res.status(400).json({ error: 'You can only share your location with a friend' });
+  }
+  const updated = db.setSharing(req.params.id, friendId, !!share);
+  res.json(updated);
 });
 
 // FIX (mass assignment + vertical privesc): ownership-checked, AND the
@@ -154,8 +169,7 @@ io.on('connection', (socket) => {
     const target = db.getUserById(userId);
     if (!target) return;
     const isOwner = Number(userId) === sess.userId;
-    const isSharedWithMe = target.sharingWith.includes(sess.userId);
-    if (!isOwner && !isSharedWithMe) return; // silently refuse, same as the HTTP route
+    if (!isOwner && !canViewLocation(target, sess.userId)) return; // same friends-AND-shared rule as the HTTP route
     socket.join(`location-${userId}`);
   });
 

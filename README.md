@@ -119,7 +119,12 @@ before acting:
   `:id === req.session.userId`; for anyone else it returns just the public
   fields (id, username, displayName).
 - `GET /api/users/:id/location` returns coordinates only if the caller is
-  the owner or is present in that user's `sharingWith` list.
+  the owner, or is **both** on that user's `friends` list **and** present
+  in their `sharingWith` list — the intended rule is friendship AND an
+  explicit share, not sharing alone, since `friends` and `sharingWith` are
+  stored as two independent lists with nothing else tying them together.
+- `POST /api/users/:id/share` additionally rejects sharing with anyone who
+  isn't already a friend (`400`), so the two lists can't drift apart.
 - `PATCH /api/users/:id` requires `:id === req.session.userId` and
   whitelists which fields a user can set on themselves (`displayName`
   only) &mdash; `role` and `password` can no longer be set this way at all,
