@@ -42,9 +42,14 @@
 <script>
 let me;
 const socket = io();
-
 let map;
 let markers = {};
+
+socket.on('location-update', ({ userId, lat, lng }) => {
+  if (markers[userId]) {
+    markers[userId].setLatLng([lat, lng]);
+  }
+});
 
 function initMap(lat, lng) {
   map = L.map('map').setView([lat, lng], 13);
