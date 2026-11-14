@@ -50,11 +50,23 @@ someone else's id.
 
 Every one of those actions is implemented as a normal REST call that takes
 the acting user's id from the **URL path or request body**, e.g.
-`POST /api/users/:id/friends`, `POST /api/users/:id/share`. On `main`, the
-server checks that *someone* is logged in, but never checks that the id in
-the URL matches the id of the session making the call. That's the bug, and
-it's the same shape as most real-world BOLA findings: a correctly-written
-feature, with one missing comparison.
+`POST /api/users/:id/friends`, `POST /api/users/:id/share`. On `main`, two
+of those routes check that *someone* is logged in, but never check that the
+id in the URL matches the id of the session making the call. That's the
+bug, and it's the same shape as most real-world BOLA findings: a
+correctly-written feature, with one missing comparison.
+
+Importantly, the *read* side (`GET /api/users/:id/location`, and the
+Socket.IO `join-location` handler) is **not** the vulnerability on either
+branch &mdash; both correctly enforce the real business rule (you must be
+the owner, or be both a friend of theirs and in their `sharingWith` list)
+even on `main`. A true stranger who never touches Alice's account at all
+is refused, and so is Bob if he's only done one of the two steps below.
+The vulnerability is narrowly that the two *write* endpoints
+(`/friends`, `/share`) let an attacker forge both halves of that rule
+using someone else's id, so the honest-looking check on the read side ends
+up being satisfied by forged data instead of a real friendship and a real
+consent click.
 
 ## The attack walkthrough (branch: `main`)
 
