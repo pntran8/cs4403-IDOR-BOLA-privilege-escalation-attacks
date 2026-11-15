@@ -7,17 +7,44 @@ branches so you can flip between them live in a demo:
 - **`fixed`** &mdash; same app, with ownership checks added, for showing the fix
 
 Stack: Node + Express + Socket.IO on the backend, plain HTML/JS + Leaflet on
-the frontend, an in-memory/JSON-file store standing in for the Neon/Postgres
-DB (swap `server/db.js` for a real Postgres client later &mdash; every
-function in it returns plain JS objects, nothing else depends on storage).
+the frontend, and Postgres (Neon or Supabase) for the database. If no
+database is configured, the app falls back to a local JSON file
+(`server/data.json`), so the demo still runs offline.
 
 ## Setup
 
 ```
 npm install
-npm run seed      # creates data.json with demo accounts
-npm start          # http://localhost:3000
+cp .env.example .env   # then paste your Neon/Supabase DATABASE_URL into .env
+npm run seed           # creates the tables (server/schema.sql) + demo accounts
+npm start              # http://localhost:3000
 ```
+
+The startup log says which database is in use
+(`using postgres database` or `using json-file database`). Skip the `.env`
+step to use the JSON file.
+
+### Database
+
+| table             | what a row means |
+|-------------------|------------------|
+| `users`           | one account: `id SERIAL`, username, password, display name, role, last lat/lng, `location_on` |
+| `friendships`     | `(owner_id, friend_id)`: friend_id is on owner_id's friend list |
+| `location_shares` | `(owner_id, viewer_id)`: owner_id shares live location with viewer_id |
+
+- **Neon:** create a project, copy the connection string from *Connect*
+  (it ends in `?sslmode=require`) into `DATABASE_URL`.
+- **Supabase:** *Project &rarr; Connect &rarr; Session pooler* connection
+  string. If you get `self-signed certificate in certificate chain`, add
+  `DATABASE_SSL=no-verify` to `.env`.
+- `npm run seed` **drops and recreates** the three tables. Run it before each
+  demo to reset to a clean state.
+- User ids are `SERIAL` (1, 2, 3, &hellip;) on purpose so the IDOR is easy to
+  show. Random UUIDs would make ids harder to guess but would **not** fix the
+  bug. Guessing an id is the easy part; the server still has to check
+  ownership. The fix on `fixed` is the ownership check, not the id format.
+- `server/db.js` does no authorization at all. It is the same file on both
+  branches. All the vulnerable and fixed logic lives in `server/index.js`.
 
 Demo accounts (seeded by `npm run seed`):
 
@@ -71,8 +98,9 @@ consent click.
 ## The attack walkthrough (branch: `main`)
 
 All of these use Bob's own valid session &mdash; he is never unauthenticated,
-and his own role never changes until step 3. This is why it's *horizontal*
-privilege escalation (steps 1&ndash;2) plus a separate *vertical* one (step 3).
+and his own role never changes until step 4. This is why it's *horizontal*
+privilege escalation (steps 1&ndash;3) plus a separate *vertical* one
+(steps 4&ndash;5).
 
 ```bash
 # Log in as yourself (Bob) and as Alice, to get real session cookies
@@ -107,10 +135,12 @@ That absence of an audit trail is itself part of the lesson: a correct fix
 usually pairs the authorization check with logging/notification of
 sensitive changes.
 
-For the Socket.IO angle: rooms are named `location-<id>` with the id being
-the same small sequential integer as everywhere else, and the server joins
-any socket to any room on request (`join-location`), so a client can
-subscribe to `location-1` without ever having been granted access by Alice.
+For the Socket.IO angle: rooms are named `location-<id>`, using the same
+small sequential integer as everywhere else. `join-location` does check the
+friends-AND-shared rule, so a stranger can't just subscribe to `location-1`.
+But after steps 1&ndash;2, Bob passes that check with forged data. When Bob
+then opens his profile page, Alice shows up on his map and her marker moves
+live whenever her phone sends a new position.
 
 ## The fix (branch: `fixed`)
 
@@ -131,20 +161,33 @@ before acting:
   `:id === req.session.userId`; for anyone else it returns just the public
   fields (id, username, displayName).
 - `GET /api/users/:id/location` returns coordinates only if the caller is
-  the owner or is present in that user's `sharingWith` list.
+  the owner, or is **both** on that user's `friends` list **and** present
+  in their `sharingWith` list — the intended rule is friendship AND an
+  explicit share, not sharing alone, since `friends` and `sharingWith` are
+  stored as two independent lists with nothing else tying them together.
+- `POST /api/users/:id/share` additionally rejects sharing with anyone who
+  isn't already a friend (`400`), so the two lists can't drift apart.
 - `PATCH /api/users/:id` requires `:id === req.session.userId` and
   whitelists which fields a user can set on themselves (`displayName`
   only) &mdash; `role` and `password` can no longer be set this way at all,
   closing the mass-assignment path.
 - `GET /api/admin/users` checks the *session's* stored role server-side
   instead of a client-supplied query flag.
-- The Socket.IO `join-location` handler checks the connecting session
-  against the target's `sharingWith` list before joining the room.
+- The Socket.IO `join-location` handler applies the same friends-AND-shared
+  rule to the connecting session before joining the room.
 
-Re-run the same `curl` walkthrough against the `fixed` branch and every step
-now fails with `403 Forbidden`, while the legitimate flows (searching,
-adding your own friends, sharing your own location) still work exactly as
-before.
+Re-run the same `curl` walkthrough against the `fixed` branch:
+
+| step | `main` | `fixed` |
+|------|--------|---------|
+| 1. add Bob to Alice's friends | `200`, Bob added | `403` |
+| 2. force Alice to share with Bob | `200`, share added | `403` |
+| 3. read Alice's record | `200`, full record incl. password, location, friends | `200`, only `id`, `username`, `displayName` |
+| 4. `PATCH` role to admin | `200`, Bob is admin | `200`, but `role` is ignored (Bob is still `user`) |
+| 5. `?admin=true` | `200`, every user's full record | `403` |
+
+The legitimate flows (searching, adding your own friends, sharing your own
+location, live map updates) still work exactly as before.
 
 ## Notes for your writeup
 
@@ -152,8 +195,10 @@ before.
   demo minimal &mdash; call this out separately from the IDOR/BOLA findings,
   it's a different vulnerability class (improper credential storage) and a
   real fix would hash with bcrypt/argon2.
-- Session cookies are the unsigned default from `express-session` with a
-  hardcoded secret; fine for a local demo, not for anything deployed.
-- The in-memory/JSON store is a stand-in for Neon Postgres; swapping it out
-  doesn't touch the vulnerability or the fix, since the bug lives entirely
-  in the route handlers, not the storage layer.
+- Session cookies are signed with a hardcoded secret, and sessions live in
+  `express-session`'s in-memory store (they are lost on restart). Fine for a
+  local demo, not for anything deployed.
+- Swapping the JSON file for Postgres didn't change the vulnerability or the
+  fix. The bug lives entirely in the route handlers, not the storage layer.
+  All SQL in `server/db.js` uses parameterized queries, so the database
+  layer doesn't add a SQL injection bug on top of the ones being demoed.
