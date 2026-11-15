@@ -7,17 +7,44 @@ branches so you can flip between them live in a demo:
 - **`fixed`** &mdash; same app, with ownership checks added, for showing the fix
 
 Stack: Node + Express + Socket.IO on the backend, plain HTML/JS + Leaflet on
-the frontend, an in-memory/JSON-file store standing in for the Neon/Postgres
-DB (swap `server/db.js` for a real Postgres client later &mdash; every
-function in it returns plain JS objects, nothing else depends on storage).
+the frontend, and Postgres (Neon or Supabase) for the database. If no
+database is configured, the app falls back to a local JSON file
+(`server/data.json`), so the demo still runs offline.
 
 ## Setup
 
 ```
 npm install
-npm run seed      # creates data.json with demo accounts
-npm start          # http://localhost:3000
+cp .env.example .env   # then paste your Neon/Supabase DATABASE_URL into .env
+npm run seed           # creates the tables (server/schema.sql) + demo accounts
+npm start              # http://localhost:3000
 ```
+
+The startup log says which database is in use
+(`using postgres database` or `using json-file database`). Skip the `.env`
+step to use the JSON file.
+
+### Database
+
+| table             | what a row means |
+|-------------------|------------------|
+| `users`           | one account: `id SERIAL`, username, password, display name, role, last lat/lng, `location_on` |
+| `friendships`     | `(owner_id, friend_id)`: friend_id is on owner_id's friend list |
+| `location_shares` | `(owner_id, viewer_id)`: owner_id shares live location with viewer_id |
+
+- **Neon:** create a project, copy the connection string from *Connect*
+  (it ends in `?sslmode=require`) into `DATABASE_URL`.
+- **Supabase:** *Project &rarr; Connect &rarr; Session pooler* connection
+  string. If you get `self-signed certificate in certificate chain`, add
+  `DATABASE_SSL=no-verify` to `.env`.
+- `npm run seed` **drops and recreates** the three tables. Run it before each
+  demo to reset to a clean state.
+- User ids are `SERIAL` (1, 2, 3, &hellip;) on purpose so the IDOR is easy to
+  show. Random UUIDs would make ids harder to guess but would **not** fix the
+  bug. Guessing an id is the easy part; the server still has to check
+  ownership. The fix on `fixed` is the ownership check, not the id format.
+- `server/db.js` does no authorization at all. It is the same file on both
+  branches. All the vulnerable and fixed logic lives in `server/index.js`.
 
 Demo accounts (seeded by `npm run seed`):
 
