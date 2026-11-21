@@ -25,7 +25,6 @@
 <script src="app.js"></script>
 <script>
 let me;
-(async () => { me = await requireSession(); })();
 
 document.getElementById('logout').addEventListener('click', async (e) => {
   e.preventDefault();
@@ -37,32 +36,50 @@ const q = document.getElementById('q');
 const results = document.getElementById('results');
 
 async function runSearch() {
-  const list = await api('/api/users/search?q=' + encodeURIComponent(q.value));
+  if (!me) return; // wait until we know who's logged in (and who their friends are)
+  const list = (await api('/api/users/search?q=' + encodeURIComponent(q.value)))
+    .filter(u => u.id !== me.id);
   results.innerHTML = '';
-  list.filter(u => u.id !== me.id).forEach(u => {
+  list.forEach(u => {
+    const alreadyFriend = me.friends.includes(u.id);
     const row = document.createElement('div');
     row.className = 'user-row';
     row.innerHTML = `
       <span class="name"><a href="view.html?id=${u.id}">${u.displayName}</a> <span class="muted">@${u.username}</span></span>
-      <button data-id="${u.id}">Add friend</button>
+      <button data-id="${u.id}" class="${alreadyFriend ? 'secondary' : ''}" ${alreadyFriend ? 'disabled' : ''}>
+        ${alreadyFriend ? 'Friends' : 'Add friend'}
+      </button>
     `;
-    row.querySelector('button').addEventListener('click', async (e) => {
-      const btn = e.target;
-      // Legitimate app behavior: add this friend to MY OWN list.
-      await api(`/api/users/${me.id}/friends`, {
-        method: 'POST',
-        body: JSON.stringify({ friendId: u.id })
+    if (!alreadyFriend) {
+      row.querySelector('button').addEventListener('click', async (e) => {
+        const btn = e.target;
+        btn.disabled = true;
+        try {
+          // Legitimate app behavior: add this friend to MY OWN list.
+          // The server returns my updated record, so keep `me` in sync and
+          // the button stays "Friends" if the list is re-rendered.
+          me = await api(`/api/users/${me.id}/friends`, {
+            method: 'POST',
+            body: JSON.stringify({ friendId: u.id })
+          });
+          btn.textContent = 'Friends';
+          btn.className = 'secondary';
+        } catch (err) {
+          btn.disabled = false;
+          console.error('Could not add friend:', err.message);
+        }
       });
-      btn.textContent = 'Added';
-      btn.disabled = true;
-    });
+    }
     results.appendChild(row);
   });
   if (list.length === 0) results.innerHTML = '<p class="muted">No matches.</p>';
 }
 
 q.addEventListener('input', runSearch);
-runSearch();
+(async () => {
+  me = await requireSession(); // full record, including me.friends
+  if (me) runSearch();
+})();
 </script>
 </body>
 </html>

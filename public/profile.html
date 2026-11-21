@@ -91,6 +91,13 @@ function updateMarker(userId, lat, lng, name) {
   }
 }
 
+function removeMarker(userId) {
+  if (markers[userId]) {
+    markers[userId].remove();
+    delete markers[userId];
+  }
+}
+
 async function loadFriendLocations() {
   for (const friendId of me.friends) {
     try {
@@ -157,12 +164,21 @@ async function renderFriends() {
       <span class="name"><a href="view.html?id=${fid}">${friend.displayName}</a></span>
       <span class="toggle-row">
         <span class="muted">${sharing ? 'Sharing' : 'Not sharing'}</span>
-        <button data-id="${fid}" data-sharing="${sharing}" class="${sharing ? 'danger' : ''}">
+        <button data-id="${fid}" data-sharing="${sharing}" class="share-btn ${sharing ? 'danger' : ''}">
           ${sharing ? 'Stop sharing' : 'Share location'}
         </button>
+        <button class="remove-btn link-danger" title="Remove from friends">Remove</button>
       </span>
     `;
-    row.querySelector('button').addEventListener('click', async (e) => {
+    row.querySelector('.remove-btn').addEventListener('click', async () => {
+      if (!confirm(`Remove ${friend.displayName} from your friends? They will also stop seeing your location.`)) return;
+      // Legitimate app behavior: remove this friend from MY OWN list.
+      // The server also stops sharing my location with them.
+      await api(`/api/users/${me.id}/friends/${fid}`, { method: 'DELETE' });
+      removeMarker(fid);
+      renderFriends();
+    });
+    row.querySelector('.share-btn').addEventListener('click', async (e) => {
       const share = e.target.dataset.sharing !== 'true';
       // Legitimate app behavior: set MY OWN sharing preference for this friend.
       await api(`/api/users/${me.id}/share`, {

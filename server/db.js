@@ -173,6 +173,20 @@ const pg = {
     return (await pg.getUserById(oid)) || null;
   },
 
+  // Removes friendId from ownerId's friend list. Also stops ownerId sharing
+  // their location with that person; otherwise re-adding them later would
+  // silently resume sharing without the owner clicking "Share" again.
+  async removeFriend(ownerId, friendId) {
+    const oid = toId(ownerId);
+    const fid = toId(friendId);
+    if (!oid) return null;
+    if (fid) {
+      await q('DELETE FROM friendships WHERE owner_id = $1 AND friend_id = $2', [oid, fid]);
+      await q('DELETE FROM location_shares WHERE owner_id = $1 AND viewer_id = $2', [oid, fid]);
+    }
+    return (await pg.getUserById(oid)) || null;
+  },
+
   async setSharing(ownerId, friendId, share) {
     const oid = toId(ownerId);
     const fid = toId(friendId);
@@ -273,6 +287,16 @@ const json = {
     const owner = await json.getUserById(ownerId);
     if (!owner) return null;
     if (!owner.friends.includes(Number(friendId))) owner.friends.push(Number(friendId));
+    saveJson();
+    return owner;
+  },
+
+  async removeFriend(ownerId, friendId) {
+    const owner = await json.getUserById(ownerId);
+    if (!owner) return null;
+    const fid = Number(friendId);
+    owner.friends = owner.friends.filter(id => id !== fid);
+    owner.sharingWith = owner.sharingWith.filter(id => id !== fid);
     saveJson();
     return owner;
   },

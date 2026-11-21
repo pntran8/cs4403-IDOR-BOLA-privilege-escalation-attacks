@@ -44,14 +44,15 @@ Demo accounts (seeded by `npm run seed`):
 ## How the app is supposed to work
 
 - Log in with your regular account
-- Search for friends and add them
+- Search for friends and add them (people who are already your friends show a disabled "Friends" button instead of "Add friend")
+- Remove a friend from your profile page. Removing someone also stops sharing your location with them, so adding them back later doesn't silently turn sharing back on
 - Your profile lists your friends and lets you toggle, per-friend, whether you share your live location with them. A "Start sharing" button uses `navigator.geolocation.watchPosition` and streams your coordinates over a Socket.IO room named `location-<yourId>`
 - Viewing a friend's page offers a "View live location" button, which (if that friend has shared with you) fetches their last known position and joins their Socket.IO room for live updates on a Leaflet map.
 
 Every one of those actions is implemented as a normal REST call that takes
 the acting user's id from the **URL path or request body**, e.g.
-`POST /api/users/:id/friends`, `POST /api/users/:id/share`. On `main`, two
-of those routes check that *someone* is logged in, but never check that the
+`POST /api/users/:id/friends`, `DELETE /api/users/:id/friends/:friendId`,
+`POST /api/users/:id/share`. On `main`, those routes check that *someone* is logged in, but never check that the
 id in the URL matches the id of the session making the call. That's the
 bug, and it's the same shape as most real-world BOLA findings: a
 correctly-written feature, with one missing comparison.
@@ -165,6 +166,9 @@ Adds `canViewLocation(owner, viewerId)`, which requires both `owner.friends.incl
 
 ### `POST /api/users/:id/friends`
 Now has `requireSelf` in its chain, so you can only push an entry onto your own friends list. This closes the "add myself to the victim's friends list" BOLA.
+
+### `DELETE /api/users/:id/friends/:friendId`
+Also gets `requireSelf`. On `main`, Bob could call `DELETE /api/users/1/friends/3` and silently remove Carol from Alice's friend list (and stop Alice sharing with her).
 
 ### `POST /api/users/:id/share`
 Also gets `requireSelf`, and a new check `if (!owner.friends.includes(Number(friendId))) return res.status(400)`, so even the owner can't share with someone who isn't already a friend — closes the "force Alice to share with Bob" exploit.

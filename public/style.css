@@ -97,6 +97,10 @@ button:hover { background: var(--green-deep); }
 button.secondary { background: var(--green-pale); color: var(--green-deep); }
 button.secondary:hover { background: var(--green-soft); }
 button.danger { background: #a4452f; }
+button.link-danger { background: none; color: #a4452f; padding: 9px 8px; }
+button.link-danger:hover { background: none; text-decoration: underline; }
+button:disabled { opacity: .75; cursor: default; }
+button.secondary:disabled:hover { background: var(--green-pale); }
 
 .error { color: #a4452f; font-size: 13px; margin-top: -6px; margin-bottom: 10px; }
 .muted { color: var(--text-muted); font-size: 13px; }

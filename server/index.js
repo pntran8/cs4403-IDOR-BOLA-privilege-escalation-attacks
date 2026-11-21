@@ -114,6 +114,17 @@ app.post('/api/users/:id/friends', requireLogin, ah(async (req, res) => {
 }));
 
 // --- VULNERABLE: BOLA ---
+// Intended flow: "remove a friend from MY OWN list" (also stops sharing my
+// location with them). Same missing ownership check as the add route, so
+// DELETE /api/users/<victimId>/friends/<friendId> lets an attacker remove
+// people from Alice's friend list. The fixed branch adds requireSelf here.
+app.delete('/api/users/:id/friends/:friendId', requireLogin, ah(async (req, res) => {
+  const owner = await db.removeFriend(req.params.id, req.params.friendId);
+  if (!owner) return res.status(404).json({ error: 'Not found' });
+  res.json(owner);
+}));
+
+// --- VULNERABLE: BOLA ---
 // Intended flow: "set MY OWN sharing preference for a friend". Same bug:
 // :id comes from the URL, so an attacker can call
 // POST /api/users/<victimId>/share { friendId: <attackerId>, share: true }
