@@ -75,6 +75,13 @@ Other notes:
   real fix would hash with bcrypt/argon2.
 - Session cookies are the unsigned default from `express-session` with a
   hardcoded secret; fine for a local demo, not for anything deployed.
+
+To edit your location manually:
+- Open developer tools
+- Do Cmd + Shift + P on Mac or Ctrl + Shift + P on Windows/Linux/ChromeOS
+- Change location to "Other".
+- Edit longitude and latitude - position on map will update in real-time
+
   
 # Horizontal attack
 On a regular window, login as Alice. On an incognito, log in as Bob.
