@@ -7,30 +7,9 @@
 
 ```
 npm install
-cp .env.example .env   # then paste your Neon/Supabase DATABASE_URL into .env
-npm run seed
-npm run dev
+npm run seed      # creates data.json with demo accounts
+npm start          # http://localhost:3000
 ```
-
-The startup log says which database is in use
-(`using postgres database` or `using json-file database`). Skip the `.env`
-step to use the JSON file.
-
-### Database
-
-| table             | what a row means |
-|-------------------|------------------|
-| `users`           | one account: `id SERIAL`, username, password, display name, role, last lat/lng, `location_on` |
-| `friendships`     | `(owner_id, friend_id)`: friend_id is on owner_id's friend list |
-| `location_shares` | `(owner_id, viewer_id)`: owner_id shares live location with viewer_id |
-
-
-- User ids are `SERIAL` (1, 2, 3, &hellip;) on purpose so the IDOR is easy to
-  show. Random UUIDs would make ids harder to guess but would **not** fix the
-  bug. Guessing an id is the easy part; the server still has to check
-  ownership. The fix on `fixed` is the ownership check, not the id format.
-- `server/db.js` does no authorization at all. It is the same file on both
-  branches. All the vulnerable and fixed logic lives in `server/index.js`.
 
 Demo accounts (seeded by `npm run seed`):
 
