@@ -1,23 +1,15 @@
 # GeoTrace &mdash; IDOR/BOLA & privilege escalation demo
 
-A tiny Life360-style location-sharing app, built in two versions on two
-branches so you can flip between them live in a demo:
-
 - **`main`** &mdash; vulnerable build, for showing the attacks
 - **`fixed`** &mdash; same app, with ownership checks added, for showing the fix
-
-Stack: Node + Express + Socket.IO on the backend, plain HTML/JS + Leaflet on
-the frontend, and Postgres (Neon or Supabase) for the database. If no
-database is configured, the app falls back to a local JSON file
-(`server/data.json`), so the demo still runs offline.
 
 ## Setup
 
 ```
 npm install
 cp .env.example .env   # then paste your Neon/Supabase DATABASE_URL into .env
-npm run seed           # creates the tables (server/schema.sql) + demo accounts
-npm start              # http://localhost:3000
+npm run seed
+npm run dev
 ```
 
 The startup log says which database is in use
@@ -32,13 +24,7 @@ step to use the JSON file.
 | `friendships`     | `(owner_id, friend_id)`: friend_id is on owner_id's friend list |
 | `location_shares` | `(owner_id, viewer_id)`: owner_id shares live location with viewer_id |
 
-- **Neon:** create a project, copy the connection string from *Connect*
-  (it ends in `?sslmode=require`) into `DATABASE_URL`.
-- **Supabase:** *Project &rarr; Connect &rarr; Session pooler* connection
-  string. If you get `self-signed certificate in certificate chain`, add
-  `DATABASE_SSL=no-verify` to `.env`.
-- `npm run seed` **drops and recreates** the three tables. Run it before each
-  demo to reset to a clean state.
+
 - User ids are `SERIAL` (1, 2, 3, &hellip;) on purpose so the IDOR is easy to
   show. Random UUIDs would make ids harder to guess but would **not** fix the
   bug. Guessing an id is the easy part; the server still has to check
@@ -55,25 +41,12 @@ Demo accounts (seeded by `npm run seed`):
 | carol    | carolpw  | user  | bystander |
 | root     | rootpw   | admin | the role Bob will escalate into |
 
-Open two browser profiles (or one normal + one incognito) and log in as
-`alice` in one and `bob` in the other to role-play victim/attacker, or just
-drive the attacks with `curl`/devtools as shown below &mdash; that's actually
-closer to how a real attacker would do it, since the UI itself never sends
-someone else's id.
+## How the app is supposed to work
 
-## How the app works
-
-- Log in (`login.html`) &mdash; plain username/password check against the
-  users table, no external auth provider.
-- Search for friends (`search.html`) and add them.
-- Your profile (`profile.html`) lists your friends and lets you toggle,
-  per-friend, whether you share your live location with them. A "Start
-  sharing" button uses `navigator.geolocation.watchPosition` and streams
-  your coordinates over a Socket.IO room named `location-<yourId>`.
-- Viewing a friend's page (`view.html?id=...`) offers a "View live location"
-  button, which (if that friend has shared with you) fetches their last
-  known position and joins their Socket.IO room for live updates on a
-  Leaflet map.
+- Log in with your regular account
+- Search for friends and add them
+- Your profile lists your friends and lets you toggle, per-friend, whether you share your live location with them. A "Start sharing" button uses `navigator.geolocation.watchPosition` and streams your coordinates over a Socket.IO room named `location-<yourId>`
+- Viewing a friend's page offers a "View live location" button, which (if that friend has shared with you) fetches their last known position and joins their Socket.IO room for live updates on a Leaflet map.
 
 Every one of those actions is implemented as a normal REST call that takes
 the acting user's id from the **URL path or request body**, e.g.
@@ -102,10 +75,7 @@ Other notes:
   real fix would hash with bcrypt/argon2.
 - Session cookies are the unsigned default from `express-session` with a
   hardcoded secret; fine for a local demo, not for anything deployed.
-- The in-memory/JSON store is a stand-in for Neon Postgres; swapping it out
-  doesn't touch the vulnerability or the fix, since the bug lives entirely
-  in the route handlers, not the storage layer.
-
+  
 # Horizontal attack
 On a regular window, login as Alice. On an incognito, log in as Bob.
 
