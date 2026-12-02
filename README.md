@@ -1,22 +1,19 @@
-# GeoTrace &mdash; IDOR/BOLA & privilege escalation demo
+# GeoTrace & IDOR/BOLA & privilege escalation demo
 
-- **`main`** &mdash; vulnerable build, for showing the attacks
-- **`fixed`** &mdash; same app, with ownership checks added, for showing the fix
+- **`main`** vulnerable build, for showing the attacks
+- **`fixed`** same app, with ownership checks added, for showing the fix
 
-## Setup
+## 1. Project Setup
 
+In the terminal, run:
 ```
 npm install
-cp .env.example .env   # then paste your Neon/Supabase DATABASE_URL into .env
 npm run seed
 npm run dev
 ```
+This will create the localhost site on port 3000.
 
-The startup log says which database is in use
-(`using postgres database` or `using json-file database`). Skip the `.env`
-step to use the JSON file.
-
-### Database
+## 1.1. Seed Database
 
 | table             | what a row means |
 |-------------------|------------------|
@@ -24,13 +21,7 @@ step to use the JSON file.
 | `friendships`     | `(owner_id, friend_id)`: friend_id is on owner_id's friend list |
 | `location_shares` | `(owner_id, viewer_id)`: owner_id shares live location with viewer_id |
 
-
-- User ids are `SERIAL` (1, 2, 3, &hellip;) on purpose so the IDOR is easy to
-  show. Random UUIDs would make ids harder to guess but would **not** fix the
-  bug. Guessing an id is the easy part; the server still has to check
-  ownership. The fix on `fixed` is the ownership check, not the id format.
-- `server/db.js` does no authorization at all. It is the same file on both
-  branches. All the vulnerable and fixed logic lives in `server/index.js`.
+- user ids are serial on purpose, so the IDOR is easy to show. The serial ID is not the bug, but the lack of ownership checking, which is what the `fixed` branch changes.
 
 Demo accounts (seeded by `npm run seed`):
 
@@ -41,42 +32,20 @@ Demo accounts (seeded by `npm run seed`):
 | carol    | carolpw  | user  | bystander |
 | root     | rootpw   | admin | the role Bob will escalate into |
 
-## How the app is supposed to work
+# 2. Security Problem
+## 2.1. How the app is supposed to work
+1. log in with your regular account
+2. search for friends and add them
+3. your profile lists your friends and lets you toggle whether you want to share your live location with them. The "Start sharing" button will ask permission to access your location to stream your coordinates over a Socket.IO room called `location-[your ID]`.
+4. If a friend shares their location with you, on their page you'll see a "View live location" button that will fetch their last known position and joins their Socket.IO room for live updates on a Leaflet map
 
-- Log in with your regular account
-- Search for friends and add them
-- Your profile lists your friends and lets you toggle, per-friend, whether you share your live location with them. A "Start sharing" button uses `navigator.geolocation.watchPosition` and streams your coordinates over a Socket.IO room named `location-<yourId>`
-- Viewing a friend's page offers a "View live location" button, which (if that friend has shared with you) fetches their last known position and joins their Socket.IO room for live updates on a Leaflet map.
 
-Every one of those actions is implemented as a normal REST call that takes
-the acting user's id from the **URL path or request body**, e.g.
-`POST /api/users/:id/friends`, `POST /api/users/:id/share`. On `main`, two
-of those routes check that *someone* is logged in, but never check that the
-id in the URL matches the id of the session making the call. That's the
-bug, and it's the same shape as most real-world BOLA findings: a
-correctly-written feature, with one missing comparison.
+Each one of these actions is implemented as a normal API call that takes the user's ID from the URL path or request body (like `POST /api/users/:id/friends`, or `POST /api/users:id/share`). On the `main` branch, two of those routes check that someone is logged in, but doesn't check if the ID in the URL matches the ID of the current session's user who is making that call. So it's missing that user comparison, which is why it can be exploited.
 
-Importantly, the *read* side (`GET /api/users/:id/location`, and the
-Socket.IO `join-location` handler) is **not** the vulnerability on either
-branch &mdash; both correctly enforce the real business rule (you must be
-the owner, or be both a friend of theirs and in their `sharingWith` list)
-even on `main`. A true stranger who never touches Alice's account at all
-is refused, and so is Bob if he's only done one of the two steps below.
-The vulnerability is narrowly that the two *write* endpoints
-(`/friends`, `/share`) let an attacker forge both halves of that rule
-using someone else's id, so the honest-looking check on the read side ends
-up being satisfied by forged data instead of a real friendship and a real
-consent click.
+The attack happens at those two write endpoints (`/friends` and `/share`), where it doesn't stop an attacker from forging both of those calls using someone else's ID.
 
-Other notes:
-- Passwords are stored and compared in plaintext on purpose, to keep the
-  demo minimal &mdash; call this out separately from the IDOR/BOLA findings,
-  it's a different vulnerability class (improper credential storage) and a
-  real fix would hash with bcrypt/argon2.
-- Session cookies are the unsigned default from `express-session` with a
-  hardcoded secret; fine for a local demo, not for anything deployed.
-  
-# Horizontal attack
+# 3. Attacks
+## 3.1. Horizontal attack
 On a regular window, login as Alice. On an incognito, log in as Bob.
 
 Paste in Bob's console:
@@ -122,7 +91,7 @@ fetch('/api/users/1/location', { credentials: 'same-origin' })
   ```
 Expect: `{lat: ..., lng: ..., locationOn: false}`
 
-# Vertical attack
+## 3.2. Vertical attack
 
 Change Bob's role to admin
 ```
@@ -140,8 +109,8 @@ fetch('/api/admin/users?admin=true', { credentials: 'same-origin' })
   .then(r => r.json()).then(console.log)
   ```
 
-# Fixes
-The REAL fix is this function:
+# 4. Defense
+The fix is this function:
 ```
 function requireSelf(req, res, next) {
   if (Number(req.params.id) !== req.session.userId) {
@@ -150,10 +119,11 @@ function requireSelf(req, res, next) {
   next();
 }
 ```
-The issue with the vulnerable build is that every route trusts `req.params.id / req.body.friendId` as the identity instead of checking it against `req.session.userId` to see who it actually is.
+The issue before is that every route implicitly trusts the ID of the request as the identity of the current session's user instead of actually checking it against the current session user ID to see who it actually is.
 
-## Route by Route
-### `GET /api/users/:id`  
+
+## 4.1. Route by Route
+### 4.1.1. `GET /api/users/:id`  
 ```
 app.get('/api/users/:id', requireLogin, ah(async (req, res) => {
   const u = await db.getUserById(req.params.id);
@@ -168,7 +138,7 @@ app.get('/api/users/:id', requireLogin, ah(async (req, res) => {
 
 Now returns only the full private record of the user in `:id` only if the current session user is that person. Everyone else's record just shows the public fields only. This stops the BOLA where any logged-in user could pull anyone's full record.
 
-### `GET /api/users/:id/location`
+### 4.1.2. `GET /api/users/:id/location`
 ```
 app.get('/api/users/:id/location', requireLogin, ah(async (req, res) => {
   const u = await db.getUserById(req.params.id);
@@ -182,7 +152,7 @@ app.get('/api/users/:id/location', requireLogin, ah(async (req, res) => {
 ```
 Now, the location is only readable to the current session user if they are the one making the call OR by a friend that they explicitly shared their location with.
 
-### `POST /api/users/:id/friends`
+### 4.1.3. `POST /api/users/:id/friends`
 ```
 app.post('/api/users/:id/friends', requireLogin, requireSelf, ah(async (req, res) => {
   const owner = await db.addFriend(req.params.id, req.body.friendId);
@@ -192,7 +162,7 @@ app.post('/api/users/:id/friends', requireLogin, requireSelf, ah(async (req, res
 ```
 You can only add friends to your own list now.
 
-### `POST /api/users/:id/share`
+### 4.1.4. `POST /api/users/:id/share`
 ```
 app.post('/api/users/:id/share', requireLogin, requireSelf, ah(async (req, res) => {
   const { friendId, share } = req.body || {};
@@ -208,7 +178,7 @@ app.post('/api/users/:id/share', requireLogin, requireSelf, ah(async (req, res) 
 ```
 Only you can set your own sharing preferences (if you are the current session user).
 
-### `GET /api/admin/users`
+### 4.1.5. `GET /api/admin/users`
 ```
 app.get('/api/admin/users', requireLogin, requireRole('admin'), ah(async (req, res) => {
   res.json(await db.getAllUsers());
