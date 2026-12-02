@@ -154,23 +154,64 @@ The issue with the vulnerable build is that every route trusts `req.params.id / 
 
 ## Route by Route
 ### `GET /api/users/:id`  
-No `requireSelf` middleware (you need to look at other people's public profiles), but it manually branches: 
+```
+app.get('/api/users/:id', requireLogin, ah(async (req, res) => {
+  const u = await db.getUserById(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Not found' });
+  if (Number(req.params.id) === req.session.userId) return res.json(u);
+  res.json(publicUser(u));
+}));
+```
+// the full private record of the user in :id is only
+// accessible if the current session user is that person
+// everyone else gets just the public fields only
 
-`if (Number(req.params.id) === req.session.userId) return res.json(u);`
-
-Returns the full private record only to the owner. Everyone else gets `publicUser(u)` (id/username/displayName only, no friends/sharingWith/role/coords). This kills the BOLA where any logged-in user could pull anyone's full record.
+Now returns only the full private record of the user in `:id` only if the current session user is that person. Everyone else's record just shows the public fields only. This stops the BOLA where any logged-in user could pull anyone's full record.
 
 ### `GET /api/users/:id/location`
-Adds `canViewLocation(owner, viewerId)`, which requires both `owner.friends.includes(viewerId)` and `owner.sharingWith.includes(viewerId)`. Checking `sharingWith` alone wouldn't be enough since the two lists aren't referentially linked.
+```
+app.get('/api/users/:id/location', requireLogin, ah(async (req, res) => {
+  const u = await db.getUserById(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Not found' });
+  const isOwner = Number(req.params.id) === req.session.userId;
+  if (!isOwner && !canViewLocation(u, req.session.userId)) {
+    return res.status(403).json({ error: 'This user has not shared their location with you' });
+  }
+  res.json({ lat: u.lat, lng: u.lng, locationOn: u.locationOn });
+}));
+```
+Now, the location is only readable to the current session user if they are the one making the call OR by a friend that they explicitly shared their location with.
 
 ### `POST /api/users/:id/friends`
-Now has `requireSelf` in its chain, so you can only push an entry onto your own friends list. This closes the "add myself to the victim's friends list" BOLA.
+```
+app.post('/api/users/:id/friends', requireLogin, requireSelf, ah(async (req, res) => {
+  const owner = await db.addFriend(req.params.id, req.body.friendId);
+  if (!owner) return res.status(404).json({ error: 'Not found' });
+  res.json(owner);
+}));
+```
+You can only add friends to your own list now.
 
 ### `POST /api/users/:id/share`
-Also gets `requireSelf`, and a new check `if (!owner.friends.includes(Number(friendId))) return res.status(400)`, so even the owner can't share with someone who isn't already a friend — closes the "force Alice to share with Bob" exploit.
+```
+app.post('/api/users/:id/share', requireLogin, requireSelf, ah(async (req, res) => {
+  const { friendId, share } = req.body || {};
+  const owner = await db.getUserById(req.params.id);
+  if (!owner) return res.status(404).json({ error: 'Not found' });
+  if (!owner.friends.includes(Number(friendId))) {
+    return res.status(400).json({ error: 'You can only share your location with a friend' });
+  }
+  const updated = await db.setSharing(req.params.id, friendId, !!share);
+  res.json(updated);
+}));
+
+```
+Only you can set your own sharing preferences (if you are the current session user).
 
 ### `GET /api/admin/users`
-Swaps the client-controlled `req.query.admin !== 'true'` check for `requireRole('admin')`, which looks up the session's actual stored role server-side via db.`getUserById(req.session.userId)`.
-
-### Socket.IO `join-location`
-Adds the session lookup (`io.engine.use(sessionMiddleware) + socket.request.session`) and the same `canViewLocation` check before `socket.join(...)`. In the vulnerable build this check doesn't exist at all on the join handler, so the fix is adding that check.
+```
+app.get('/api/admin/users', requireLogin, requireRole('admin'), ah(async (req, res) => {
+  res.json(await db.getAllUsers());
+}));
+```
+Now checks for the current session user's role instead of relying on the query flag.

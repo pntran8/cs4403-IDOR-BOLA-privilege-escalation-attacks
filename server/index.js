@@ -1,9 +1,3 @@
-// GeoTrace demo server — FIXED BUILD (branch: fixed)
-//
-// Same routes and request shapes as the vulnerable build (see README.md),
-// but every handler now checks that the acting session actually owns the
-// resource it's touching, instead of trusting the id in the URL/body.
-
 const express = require('express');
 const session = require('express-session');
 const http = require('http');
@@ -19,9 +13,7 @@ const MODE = 'fixed';
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '..', 'public')));
-// ONE session middleware shared by Express and Socket.IO. (An earlier
-// version created a second session() for Socket.IO; each call gets its own
-// in-memory store, so sockets never saw the login and live location broke.)
+
 const sessionMiddleware = session({
   secret: 'demo-secret-not-for-prod',
   resave: false,
@@ -32,8 +24,6 @@ const sessionMiddleware = session({
 app.use(sessionMiddleware);
 io.engine.use(sessionMiddleware);
 
-// Express 4 doesn't catch errors thrown from async handlers (e.g. the
-// database being unreachable), so wrap each one and pass errors to next().
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 function requireLogin(req, res, next) {
@@ -41,8 +31,9 @@ function requireLogin(req, res, next) {
   next();
 }
 
-// FIX: a real ownership check, used by every route below that touches a
-// specific user's data. This one comparison is what was missing on `main`.
+// FIX
+// the check to make sure that the user in the API call is the actual
+// session user
 function requireSelf(req, res, next) {
   if (Number(req.params.id) !== req.session.userId) {
     return res.status(403).json({ error: 'You can only do this for your own account' });
@@ -87,9 +78,10 @@ app.get('/api/users/search', requireLogin, ah(async (req, res) => {
   res.json(await db.searchUsers(req.query.q));
 }));
 
-// FIX (BOLA): the full private record (friends, sharingWith, role, raw
-// coordinates) is only returned to the owner. Anyone else gets the public
-// fields only, however they are logged in.
+// FIX
+// the full private record of the user in :id is only
+// accessible if the current session user is that person
+// everyone else gets just the public fields only
 app.get('/api/users/:id', requireLogin, ah(async (req, res) => {
   const u = await db.getUserById(req.params.id);
   if (!u) return res.status(404).json({ error: 'Not found' });
@@ -97,18 +89,13 @@ app.get('/api/users/:id', requireLogin, ah(async (req, res) => {
   res.json(publicUser(u));
 }));
 
-// A viewer may see someone's location only if they are the owner, OR if
-// BOTH halves of the intended rule hold: the two are actually friends
-// *and* the owner has put the viewer in sharingWith. Checking sharingWith
-// alone (as an earlier version of this fix did) isn't enough, since
-// friends and sharingWith are stored as two independent lists with no
-// referential link between them.
 function canViewLocation(owner, viewerId) {
   return owner.friends.includes(viewerId) && owner.sharingWith.includes(viewerId);
 }
 
-// FIX (BOLA): location is only readable by the owner, or by a friend the
-// owner has explicitly shared with (both conditions required).
+// FIX
+// the location is only readable to the current session user OR
+// by a friend that the user has explicitly shared their location with
 app.get('/api/users/:id/location', requireLogin, ah(async (req, res) => {
   const u = await db.getUserById(req.params.id);
   if (!u) return res.status(404).json({ error: 'Not found' });
@@ -119,16 +106,16 @@ app.get('/api/users/:id/location', requireLogin, ah(async (req, res) => {
   res.json({ lat: u.lat, lng: u.lng, locationOn: u.locationOn });
 }));
 
-// FIX (BOLA): you can only add friends to YOUR OWN list.
+// FIX
+// you can only add friends to your own list (current session user)
 app.post('/api/users/:id/friends', requireLogin, requireSelf, ah(async (req, res) => {
   const owner = await db.addFriend(req.params.id, req.body.friendId);
   if (!owner) return res.status(404).json({ error: 'Not found' });
   res.json(owner);
 }));
 
-// FIX (BOLA): you can only set YOUR OWN sharing preferences, and only for
-// someone who is actually on your friends list — sharing with a
-// non-friend is a logic error, not just a security one.
+// FIX
+// only you can set your own sharing pref
 app.post('/api/users/:id/share', requireLogin, requireSelf, ah(async (req, res) => {
   const { friendId, share } = req.body || {};
   const owner = await db.getUserById(req.params.id);
@@ -140,9 +127,11 @@ app.post('/api/users/:id/share', requireLogin, requireSelf, ah(async (req, res) 
   res.json(updated);
 }));
 
-// FIX (mass assignment + vertical privesc): ownership-checked, AND the
-// request body is whitelisted field-by-field instead of merged wholesale.
-// role/password can no longer be set through this endpoint at all.
+// FIX
+// in addition to the the ownership check,
+// the request body is whitelisted field by field instead of allowing
+// every field to be accessible and modifiable
+// so the role and password can't be set through this endpoint anymore
 app.patch('/api/users/:id', requireLogin, requireSelf, ah(async (req, res) => {
   const allowed = {};
   if (typeof req.body.displayName === 'string') allowed.displayName = req.body.displayName;
@@ -151,8 +140,9 @@ app.patch('/api/users/:id', requireLogin, requireSelf, ah(async (req, res) => {
   res.json(u);
 }));
 
-// FIX (BFLA): gated by the session's actual stored role, not a
-// client-supplied query flag.
+// FIX
+// now checks against the session's actual stored role, and not just a client
+// supplied query flag
 app.get('/api/admin/users', requireLogin, requireRole('admin'), ah(async (req, res) => {
   res.json(await db.getAllUsers());
 }));
