@@ -185,3 +185,32 @@ app.get('/api/admin/users', requireLogin, requireRole('admin'), ah(async (req, r
 }));
 ```
 Now checks for the current session user's role instead of relying on the query flag.
+
+# 5. Major Findings
+## 5.1. Horizontal IDOR/BOLA on Relationships and Sharing Endpoints
+**Vulnerability**: The `friends` and `shareLocation` endpoints made sure that the user was logged in, but didn't verify ownership to check if the user calling those endpoints were actually the ones in the URL parameter.  
+
+**Impact**: So any authenticated user can forge friend additions and toggle location sharing on another user's account, which gets around the intended consent controls to see another user's location.
+
+**Fix**: We have to enforce ownership checks and make sure that another user is actually in the Friends list before allowing location sharing.
+
+## 5.2. Horizontal BOLA/Excessive Data Exposure
+**Vulnerability**: The `GET` request for the user list returned the full user records to any logged-in user, instead of restricting private data to just the account owner.
+
+**Impact**: Authenticated users can see private account attributes of other users.
+
+**Fix**: We only return the full records of the account owner, and every other user records gets filtered to just public info.
+
+## 5.3. Vertical Privilage Escalation via Mass Assignment
+**Vulnerability**: The `PATCH` users endpoint allows modifying the `role` attribute without blocking privilaged field updates by non-admins.
+
+**Impact**: A standard user, like Bob, can change his role to `admin`, which will unlock admin privilages.
+
+**Fix**: We check to see if the user making the request (the current session user) is already an admin or not, and we explicitly whitelist fields that the endpoint can and can't modify.
+
+## 5.4. Client-Controlled Auth Flag on Admin Endpoint
+**Vulnerability**: The `GET` admin endpoint relies on a client-query parameter to see if `admin = true` instead of checking the server-side session role.
+
+**Impact**: Even without full role escalation, the authorization decisions were tied to caller-controlled request input instead of the current session user's actal role.
+
+**Fix**: We have to enforce that the user is logged in and that they're already an admin based on their server-side role.
