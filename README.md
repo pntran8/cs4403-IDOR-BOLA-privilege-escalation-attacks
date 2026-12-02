@@ -140,3 +140,37 @@ fetch('/api/admin/users?admin=true', { credentials: 'same-origin' })
   .then(r => r.json()).then(console.log)
   ```
 
+# Fixes
+The REAL fix is this function:
+```
+function requireSelf(req, res, next) {
+  if (Number(req.params.id) !== req.session.userId) {
+    return res.status(403).json({ error: 'You can only do this for your own account' });
+  }
+  next();
+}
+```
+The issue with the vulnerable build is that every route trusts `req.params.id / req.body.friendId` as the identity instead of checking it against `req.session.userId` to see who it actually is.
+
+## Route by Route
+### `GET /api/users/:id`  
+No `requireSelf` middleware (you need to look at other people's public profiles), but it manually branches: 
+
+`if (Number(req.params.id) === req.session.userId) return res.json(u);`
+
+Returns the full private record only to the owner. Everyone else gets `publicUser(u)` (id/username/displayName only, no friends/sharingWith/role/coords). This kills the BOLA where any logged-in user could pull anyone's full record.
+
+### `GET /api/users/:id/location`
+Adds `canViewLocation(owner, viewerId)`, which requires both `owner.friends.includes(viewerId)` and `owner.sharingWith.includes(viewerId)`. Checking `sharingWith` alone wouldn't be enough since the two lists aren't referentially linked.
+
+### `POST /api/users/:id/friends`
+Now has `requireSelf` in its chain, so you can only push an entry onto your own friends list. This closes the "add myself to the victim's friends list" BOLA.
+
+### `POST /api/users/:id/share`
+Also gets `requireSelf`, and a new check `if (!owner.friends.includes(Number(friendId))) return res.status(400)`, so even the owner can't share with someone who isn't already a friend — closes the "force Alice to share with Bob" exploit.
+
+### `GET /api/admin/users`
+Swaps the client-controlled `req.query.admin !== 'true'` check for `requireRole('admin')`, which looks up the session's actual stored role server-side via db.`getUserById(req.session.userId)`.
+
+### Socket.IO `join-location`
+Adds the session lookup (`io.engine.use(sessionMiddleware) + socket.request.session`) and the same `canViewLocation` check before `socket.join(...)`. In the vulnerable build this check doesn't exist at all on the join handler, so the fix is adding that check.
