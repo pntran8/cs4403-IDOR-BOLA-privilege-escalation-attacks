@@ -59,32 +59,29 @@ function initMap(lat, lng) {
   }).addTo(map);
 }
 
-function updateMarker(userId, lat, lng, name) {
+function updateMarker(userId, lat, lng, name, avatar = null) {
 
-  // Different colors for different users
-  const colors = [
-    '#4285F4', // Blue
-    '#EA4335', // Red
-    '#34A853', // Green
-    '#A142F4', // Purple
-    '#F9AB00', // Yellow
-    '#00ACC1'  // Teal
-  ];
+  const avatarHTML = userId === me.id
+          ? `<div class="map-avatar-placeholder">You</div>`
+          : avatar
+                  ? `<img src="${avatar}" class="map-avatar">`
+                  : `<div class="map-avatar-placeholder">
+               ${name.charAt(0).toUpperCase()}
+           </div>`;
 
-  // Assign a consistent color based on user ID
-  const color = colors[Number(userId) % colors.length];
+  const icon = L.divIcon({
+    className: 'custom-avatar-marker',
+    html: avatarHTML,
+    iconSize: [54, 54],
+    iconAnchor: [27, 27]
+  });
 
   if (markers[userId]) {
-    // Marker already exists, just move it
     markers[userId].setLatLng([lat, lng]);
+    markers[userId].setIcon(icon);
   } else {
-    // Create a new colored marker
-    markers[userId] = L.circleMarker([lat, lng], {
-      radius: 10,
-      color: color,
-      fillColor: color,
-      fillOpacity: 0.9,
-      weight: 2
+    markers[userId] = L.marker([lat, lng], {
+      icon: icon
     })
             .addTo(map)
             .bindPopup(name);
