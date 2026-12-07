@@ -93,14 +93,10 @@ Expect: `{lat: ..., lng: ..., locationOn: false}`
 
 ## 3.2. Vertical attack
 
-Change Bob's role to admin
+Bob tries to gain admin privilages
 ```
-fetch('/api/users/2', {
-  method: 'PATCH',
-  headers: { 'Content-Type': 'application/json' },
-  credentials: 'same-origin',
-  body: JSON.stringify({ role: 'admin' })
-}).then(r => r.json()).then(console.log)
+fetch('/api/admin/users', { credentials: 'same-origin' })
+  .then(r => r.json()).then(console.log)
 ```
 
 Verify he can see everyone's credentials:
